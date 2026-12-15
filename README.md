@@ -52,6 +52,16 @@ uvicorn app.main:app --reload --port 8000
 
 API docs: http://localhost:8000/docs
 
+### Tests
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest tests -q
+```
+
+The ranking tests pass fixed embedding vectors, so they run without downloading the sentence-transformers model.
+
 ### Frontend
 
 ```bash
