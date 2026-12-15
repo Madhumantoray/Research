@@ -7,13 +7,14 @@ Full write-up of the method: [PAPER.md](PAPER.md)
 ## How it works
 
 1. **Multilingual query generation.** Gemini 2.0 Flash (via LangChain) produces equivalent queries in other languages.
-2. **Parallel search.** The queries run concurrently and results are merged and de-duplicated.
-3. **Embeddings.** Titles and abstracts are embedded with `all-MiniLM-L6-v2` (sentence-transformers).
-4. **Hybrid ranking.** `HybridRanker` combines semantic similarity to the query with a Maximal Marginal Relevance diversity penalty:
+2. **Parallel search.** The queries run concurrently in ten languages and results are merged and de-duplicated.
+3. **Embeddings.** Titles and snippets are embedded with `all-MiniLM-L6-v2` (sentence-transformers). That model is trained on English, so non-English titles are compared approximately: the multilingual coverage comes from searching in ten languages, not from a cross-lingual encoder.
+4. **Hybrid ranking.** `HybridRanker` ranks the whole candidate set, combining semantic similarity to the query with a Maximal Marginal Relevance diversity penalty:
    `score = lambda * sim(query, doc) - (1 - lambda) * max sim(doc, already selected)`
-   Default `lambda = 0.65`, adjustable per request (`lambda_param`).
-5. **Topic clustering.** KMeans on the embeddings, TF-IDF keywords per cluster, Gemini-generated cluster labels.
-6. **Explainability.** When `DEBUG_RANKING=True`, responses include semantic score, diversity score, a confidence band and a short reason per result.
+   Default `lambda = 0.65`, adjustable per request (`lambda_param`). Ranking runs on the retrieved titles and snippets, before translation.
+5. **Pagination and translation.** The ranked list is paginated with `offset`/`limit`, and that page is translated into the requested language with Gemini.
+6. **Topic clustering.** KMeans on the embeddings, TF-IDF keywords per cluster, Gemini-generated cluster labels.
+7. **Explainability.** When `DEBUG_RANKING=True`, responses include semantic score, diversity score, a confidence band and a short reason per result.
 
 ## Tech stack
 
@@ -101,5 +102,6 @@ Open http://localhost:3000
 ## Limitations
 
 - Results depend on web search coverage and on Gemini translation quality.
+- The embedding model is English (`all-MiniLM-L6-v2`), so similarity scores for non-English titles and snippets are approximate. The pipeline works around this by searching in many languages rather than by using a cross-lingual encoder; a multilingual model is future work.
 - Relevance in the experiments is measured with embedding similarity or an LLM judge, not a human-labelled benchmark.
 - Requires a Google API key for the LLM features.
