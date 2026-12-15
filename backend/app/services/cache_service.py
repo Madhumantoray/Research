@@ -74,8 +74,28 @@ class CacheService:
             logger.warning(f"Cache INVALIDATE failed: {e}")
             return False
 
-    def make_search_key(self, query: str, language: str, offset: int, limit: int) -> str:
-        return self._make_key("search", query=query, language=language, offset=offset, limit=limit)
+    def make_search_key(
+        self,
+        query: str,
+        language: str,
+        offset: int,
+        limit: int,
+        lambda_param: float,
+    ) -> str:
+        """Cache key for a search response.
+
+        lambda_param is part of the key: it changes the ranking, so a request
+        with a different relevance/diversity balance must not be served the
+        response cached for another weight.
+        """
+        return self._make_key(
+            "search",
+            query=query,
+            language=language,
+            offset=offset,
+            limit=limit,
+            lambda_param=round(float(lambda_param), 4),
+        )
 
     def make_translation_key(self, url: str, language: str) -> str:
         return self._make_key("translate", url=url, language=language)
