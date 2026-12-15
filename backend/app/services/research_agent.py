@@ -227,12 +227,14 @@ class ResearchAgent:
         1. Generate queries in 10+ languages (Gemini)
         2. Run parallel DuckDuckGo searches
         3. Interleave + deduplicate
-        4. Translate results to user language (Gemini batch)
-        5. [ML] HybridRanker (HMDR) — Semantic similarity + MMR diversity
+        4. [ML] HybridRanker (HMDR) — Semantic similarity + MMR diversity,
+           applied to the whole candidate set
            lambda_param controls the Relevance ↔ Diversity balance:
            1.0 = pure semantic relevance | 0.0 = pure diversity
-        6. [ML] TopicClusterer — KMeans on embeddings + LLM labels
-        7. [ML] Keyword extraction — TF-IDF (local)
+        5. Paginate the ranked candidates (offset/limit)
+        6. Translate the requested page to user language (Gemini batch)
+        7. [ML] TopicClusterer — KMeans on embeddings + LLM labels
+        8. [ML] Keyword extraction — TF-IDF (local)
         """
         # Step 1: Generate multilingual queries
         logger.info(f"Generating multilingual queries for: {query}")
@@ -272,27 +274,40 @@ class ResearchAgent:
                 seen_links.add(r['link'])
                 unique_results.append(r)
 
-        if offset >= len(unique_results):
+        if not unique_results:
             return []
-        paginated_slice = unique_results[offset: offset + limit]
 
-        # Step 4: Translate to user language
-        translated = await self.translate_results(paginated_slice, user_language)
-
-        # Step 5: ML — HybridRanker / HMDR (MMR + Semantic Similarity)
-        if use_ranking and translated:
+        # Step 4: ML — HybridRanker / HMDR (MMR + Semantic Similarity)
+        # Rank the full candidate set, then paginate. MMR has to pick the best
+        # `limit` papers out of every candidate, so slicing first would only
+        # reorder the page the search engines happened to return first.
+        ranked_results = unique_results
+        if use_ranking:
             try:
                 from app.services.ranking_service import hybrid_ranker
                 logger.info(
-                    "Running HMDR (Hybrid Multilingual Diversity-Aware Ranking) | lambda=%.2f",
+                    "Running HMDR (Hybrid Multilingual Diversity-Aware Ranking) over %d candidates | lambda=%.2f",
+                    len(unique_results),
                     lambda_param
                 )
-                translated = hybrid_ranker.rank(query=query, papers=translated, lambda_param=lambda_param)
+                ranked_results = hybrid_ranker.rank(
+                    query=query,
+                    papers=unique_results,
+                    lambda_param=lambda_param,
+                )
                 logger.info("HMDR ranking complete.")
             except Exception as e:
                 logger.error(f"Ranking failed (non-fatal): {e}", exc_info=True)
 
-        # Step 6: ML — Topic Clustering
+        # Step 5: Paginate the ranked candidates
+        if offset >= len(ranked_results):
+            return []
+        page = ranked_results[offset: offset + limit]
+
+        # Step 6: Translate the requested page to user language
+        translated = await self.translate_results(page, user_language)
+
+        # Step 7: ML — Topic Clustering
         if translated:
             try:
                 from app.services.clustering_service import topic_clusterer
@@ -302,7 +317,7 @@ class ResearchAgent:
             except Exception as e:
                 logger.error(f"Clustering failed (non-fatal): {e}", exc_info=True)
 
-        # Step 7: ML — Keyword Extraction (TF-IDF, local)
+        # Step 8: ML — Keyword Extraction (TF-IDF, local)
         if translated:
             try:
                 from app.services.nlp_service import nlp_service
