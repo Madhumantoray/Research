@@ -70,20 +70,23 @@ async def search_papers_endpoint(request: SearchRequest, http_request: Request):
             query=request.query,
             language=request.preferred_language,
             offset=request.offset,
-            limit=request.limit
+            limit=request.limit,
+            lambda_param=request.lambda_param,
         )
 
         cached_result = await cache_service.get(cache_key)
         if cached_result:
             logger.info(
-                "Cache HIT | query='%s' lang=%s offset=%d limit=%d",
-                request.query, request.preferred_language, request.offset, request.limit
+                "Cache HIT | query='%s' lang=%s offset=%d limit=%d lambda=%.2f",
+                request.query, request.preferred_language, request.offset, request.limit,
+                request.lambda_param
             )
             return SearchResponse(**cached_result)
 
         logger.info(
-            "Cache MISS — starting global search | query='%s' lang=%s offset=%d limit=%d",
-            request.query, request.preferred_language, request.offset, request.limit
+            "Cache MISS — starting global search | query='%s' lang=%s offset=%d limit=%d lambda=%.2f",
+            request.query, request.preferred_language, request.offset, request.limit,
+            request.lambda_param
         )
 
         from app.services.research_agent import research_agent
