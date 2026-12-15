@@ -15,13 +15,15 @@ Research silos form when valuable scientific discoveries are published in underr
 Research-X employs a multi-stage pipeline designed to maximize global discovery while maintaining academic relevance.
 
 ### 1. Multilingual Query Generation & Retrieval
-When a user enters a query, Research-X uses an LLM (Gemini 2.0 Flash) to generate semantically equivalent queries in over 10 languages. These queries are executed in parallel across global repositories.
+When a user enters a query, Research-X uses an LLM (Gemini 2.0 Flash) to generate semantically equivalent queries in ten languages: English plus Chinese, Russian, French, German, Spanish, Japanese, Arabic, Hindi and Portuguese. These queries are executed in parallel across global repositories.
 
 ### 2. Topic Clustering (KMeans)
-Retrieved papers are clustered using KMeans on sentence embeddings (all-MiniLM-L6-v2). TF-IDF is used to extract human-readable topic labels for each cluster, allowing the user interface to present results grouped by sub-domains (e.g., "Neural Networks", "Ethics", "Hardware").
+Retrieved papers are clustered with KMeans over sentence embeddings of their translated titles and snippets, using `all-MiniLM-L6-v2`, an English sentence-transformer model. TF-IDF is used to extract human-readable topic labels for each cluster, allowing the user interface to present results grouped by sub-domains (e.g., "Neural Networks", "Ethics", "Hardware").
 
 ### 3. Hybrid Diversity-Aware Ranking
-The core ML contribution of this system is the `HybridRanker`. It balances semantic relevance with source diversity using a modified Maximal Marginal Relevance (MMR) approach. 
+The core ML contribution of this system is the `HybridRanker`. It balances semantic relevance with source diversity using a modified Maximal Marginal Relevance (MMR) approach. It ranks the entire de-duplicated candidate set, and the pipeline paginates afterwards, so each page is a slice of one global ranking.
+
+The ranker itself carries no language model: it compares vectors with cosine similarity and is indifferent to what language the text was written in. Those vectors come from `all-MiniLM-L6-v2`, which is trained on English. Similarity between an English query and a non-English title is therefore approximate rather than the output of a cross-lingual encoder. The multilingual coverage of the system comes from expanding and running the query in ten languages; the ranking then keeps the strongest, most distinct results from that pool. 
 
 The mathematical formulation for selecting the next document $d$ into the chosen set $S$ given a query $q$ is:
 
@@ -30,9 +32,9 @@ $$ Score = \lambda \cdot Sim(q, d) - (1 - \lambda) \cdot Div(d, S) $$
 Where:
 *   $Sim(q, d)$ is the cosine similarity between the query embedding and the document embedding.
 *   $Div(d, S)$ is the diversity penalty, calculated as the maximum similarity between document $d$ and any document already selected in $S$.
-*   $\lambda$ is a tunable parameter (set to 0.65) that controls the trade-off between strict relevance and cross-lingual diversity.
+*   $\lambda$ is a tunable parameter (set to 0.65) that controls the trade-off between strict relevance and diversity among the selected results.
 
-**In plain English:** This formula balances relevance with diversity. It ensures that highly relevant papers are ranked first, but aggressively penalizes redundant or duplicate results (even if translated from another language), ensuring a diverse set of discoveries.
+**In plain English:** This formula balances relevance with diversity. It ensures that highly relevant papers are ranked first, but aggressively penalizes redundant or duplicate results (even when they come from another language), ensuring a diverse set of discoveries.
 
 ### System Architecture Pipeline
 
@@ -41,11 +43,12 @@ graph TD
     A[User Query (English)] -->|LLM Translation| B(Multilingual Queries)
     B --> C[Parallel Global Search]
     C --> D[Deduplication & Interleaving]
-    D --> E[LLM Batch Translation to User Lang]
-    E --> F[Embedding Generation]
-    F --> G[Hybrid MMR Ranker]
-    F --> H[KMeans Clustering]
-    G --> I[Insights & Metrics Extraction]
+    D --> F[Embedding Generation - English model]
+    F --> G[Hybrid MMR Ranker over all candidates]
+    G --> P[Paginate offset / limit]
+    P --> E[LLM Batch Translation of the page]
+    E --> H[KMeans Clustering + TF-IDF Keywords]
+    E --> I[Insights & Metrics Extraction]
     H --> I
     I --> J[Premium UI Grouped by Topic]
 ```
@@ -73,11 +76,12 @@ We evaluated the systems on four metrics:
 This system, while effective, has inherent limitations:
 1.  **Dependency on LLM APIs**: Reliance on external APIs (Gemini) for translation and query generation introduces latency and potential cost scaling issues.
 2.  **Translation Inaccuracies**: Technical jargon in certain low-resource languages may suffer from nuanced translation loss.
-3.  **Scraping Limitations**: Web-based academic search is limited by paywalls and anti-bot measures, preventing full-text extraction for some domains.
+3.  **English Embedding Model**: Ranking and clustering use `all-MiniLM-L6-v2`, which is trained on English text. Non-English titles and snippets are embedded with it, so their similarity to an English query is approximate. Multilingual coverage comes from query expansion and search, not from a cross-lingual encoder.
+4.  **Scraping Limitations**: Web-based academic search is limited by paywalls and anti-bot measures, preventing full-text extraction for some domains.
 
 ## Future Work
 Future iterations of Research-X will focus on:
-1.  **Custom-Trained Ranking Model**: Replacing the API-based embeddings with a fine-tuned cross-lingual retrieval model (e.g., mBART/XLM-R fine-tuned on academic pairs).
+1.  **Cross-Lingual Embeddings**: Replacing the English sentence embedding model with a multilingual or fine-tuned cross-lingual retrieval model (e.g., a multilingual sentence transformer, or mBART/XLM-R fine-tuned on academic pairs).
 2.  **Citation Graph Integration**: Incorporating citation network analysis to rank papers by academic influence rather than purely semantic relevance.
 3.  **Offline Indexing**: Building a local, pre-indexed vector database of open-access papers to reduce API dependency and drastically improve latency.
 
